@@ -1,0 +1,55 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore app icon (stored as base64 text)
+        run: |
+          base64 -D -i Muse16/Assets.xcassets/AppIcon.appiconset/icon-1024.png.b64 \
+            -o Muse16/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+
+      - name: Build (unsigned)
+        run: |
+          xcodebuild \
+            -project Muse16.xcodeproj \
+            -scheme Muse16 \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Muse16.app Payload/
+          zip -r Muse16-unsigned.ipa Payload
+          shasum -a 256 Muse16-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Muse16-unsigned-ipa
+          path: Muse16-unsigned.ipa
+
+      - name: Publish IPA as a release (easy phone download)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${{ github.run_number }}" \
+            Muse16-unsigned.ipa \
+            --title "Muse16 IPA build ${{ github.run_number }}" \
+            --notes "Unsigned Muse16 IPA for iOS 15/16. Install with TrollStore, or sign with your own Apple ID."
